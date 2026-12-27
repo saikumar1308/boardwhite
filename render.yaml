@@ -1,0 +1,127 @@
+# Render Blueprint for Mirro (api, sync-server, ai-worker, postgres, redis)
+# Deploy apps/web separately on Vercel using apps/web/vercel.json.
+# Docs: https://render.com/docs/blueprint-spec
+
+envVarGroups:
+  - name: mirro-shared-secrets
+    envVars:
+      - key: JWT_SECRET
+        generateValue: true
+      - key: INTERNAL_SERVICE_TOKEN
+        generateValue: true
+
+databases:
+  - name: mirro-postgres
+    databaseName: mirro
+    user: mirro
+    postgresMajorVersion: "16"
+    plan: free
+
+services:
+  - type: redis
+    name: mirro-redis
+    plan: free
+    ipAllowList: [] # internal access only
+    maxmemoryPolicy: noeviction # required by BullMQ
+
+  - type: web
+    name: mirro-sync-server
+    runtime: docker
+    plan: starter
+    region: oregon
+    dockerfilePath: ./services/sync-server/Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    envVars:
+      - fromGroup: mirro-shared-secrets
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: "3002"
+      - key: SYNC_PORT
+        value: "3002"
+      - key: INSTANCE_ID
+        value: sync-1
+      - key: DATABASE_URL
+        fromDatabase:
+          name: mirro-postgres
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          type: redis
+          name: mirro-redis
+          property: connectionString
+      # Use "s3" with Cloudflare R2 / AWS S3 / Backblaze B2 on ephemeral containers
+      - key: STORAGE_DRIVER
+        value: fs
+      - key: STORAGE_FS_DIR
+        value: /data/blobs
+      - key: COMPACTION_FRAME_THRESHOLD
+        value: "50"
+      - key: COMPACTION_BYTE_THRESHOLD
+        value: "262144"
+      - key: CORS_ORIGIN
+        sync: false # Set to your Vercel URL, e.g. https://mirro.vercel.app
+
+  - type: web
+    name: mirro-api
+    runtime: docker
+    plan: starter
+    region: oregon
+    dockerfilePath: ./services/api/Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    envVars:
+      - fromGroup: mirro-shared-secrets
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: "3001"
+      - key: ENABLE_EVAL_HOOKS
+        value: "false" # Set "true" only during automated grading
+      - key: AI_PROVIDER
+        value: mock # mock | openai | anthropic
+      - key: DATABASE_URL
+        fromDatabase:
+          name: mirro-postgres
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          type: redis
+          name: mirro-redis
+          property: connectionString
+      - key: SYNC_SERVER_URL
+        sync: false # Set to https://<mirro-sync-server>.onrender.com (include scheme)
+      - key: CORS_ORIGIN
+        sync: false # Set to your Vercel URL, e.g. https://mirro.vercel.app
+
+  - type: worker
+    name: mirro-ai-worker
+    runtime: docker
+    plan: starter
+    region: oregon
+    dockerfilePath: ./services/ai-worker/Dockerfile
+    dockerContext: .
+    envVars:
+      - fromGroup: mirro-shared-secrets
+      - key: NODE_ENV
+        value: production
+      - key: REDIS_URL
+        fromService:
+          type: redis
+          name: mirro-redis
+          property: connectionString
+      - key: API_INTERNAL_URL
+        sync: false # Set to https://<mirro-api>.onrender.com (include scheme)
+      - key: SYNC_SERVER_URL
+        sync: false # Set to https://<mirro-sync-server>.onrender.com (include scheme)
+      - key: AI_PROVIDER
+        value: mock # mock | openai | anthropic
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: OPENAI_MODEL
+        value: gpt-4o-mini
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: ANTHROPIC_MODEL
+        value: claude-3-5-sonnet-20241022
