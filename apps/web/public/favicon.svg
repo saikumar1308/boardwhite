@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <defs>
+    <linearGradient id="mirroGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#2563eb" />
+      <stop offset="100%" stop-color="#6366f1" />
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="16" fill="url(#mirroGrad)" />
+  <path
+    d="M17 45V19h6.5L32 33.2 40.5 19H47v26h-6.2V30.4L34.2 41h-4.4l-6.6-10.6V45H17z"
+    fill="#ffffff"
+  />
+</svg>
