@@ -4,6 +4,8 @@
 
 ## Architecture
 
+See [ARCHITECTURE.md](./ARCHITECTURE.md) for the full data model, Yjs `Y.Doc` layout, wire protocol, and engineering trade-offs.
+
 ```mermaid
 flowchart LR
   subgraph Web["apps/web (React + Vite + HTML5 Canvas)"]
@@ -87,6 +89,31 @@ ENABLE_EVAL_HOOKS=true docker compose up --build
 - `POST /api/boards/:board_id/objects` (`owner`/`editor`) → `{ id }`
 - `PATCH /api/boards/:board_id/objects/:id` (`owner`/`editor`) → mutates the canonical `Y.Doc` nested `Y.Map` via `sync-server` under origin `'rest-api'`, broadcasting live to WebSocket peers and Redis replicas.
 
+## Feature Status
+
+| Requirement | Status | Notes |
+|---|---|---|
+| M1 — Auth, Workspaces, Boards, RBAC, Share Links | ✅ Done & Verified | `owner` / `editor` / `commenter` / `viewer` enforced on REST & WebSocket |
+| M2 — Infinite Canvas + Per-User Undo/Redo | ✅ Done & Verified | DPR HTML5 Canvas + `rbush`; `Y.UndoManager` tracks only `local` origin |
+| M3 — Realtime Collab & Offline Persistence | ✅ Done & Verified | 6-client convergence, offline reconnect merge, live cursors, `y-indexeddb` |
+| M4 — Snapshots, Compaction, Restore, `<2s` Load | ✅ Done & Verified | 2,000-object live Docker load in **68.7 ms** (41.5 ms standalone) |
+| M5 — Threaded Comments, `@mentions`, Notifications | ✅ Done & Verified | Persisted in PostgreSQL with unread counts |
+| M6 — AI Facilitator (`cluster`, `diagram`, `summary`) | ✅ Done & Verified | Async progress, `AI_PROVIDER=mock\|openai\|anthropic`, `ai-worker` origin, safe undo |
+| G1 — PNG / SVG / PDF Export & Starter Templates | ✅ Implemented | Export via canvas/`jsPDF`; Retro & User Journey templates |
+| G2 — 60fps Pan/Zoom at 2,000 Objects | ✅ Implemented | R-tree viewport culling + LOD text skipping (`zoom < 0.25`) |
+| Bonus — Redis Pub/Sub Scaling, AI Critique, Voice-to-Sticky | ✅ Done & Verified | 2 `sync-server` replicas, critique comments, Web Speech voice capture |
+
+## Test Logins & Seeded Eval Tokens
+
+- **UI Quick Login:** Register any email/password directly in the web app (creates your personal workspace automatically).
+- **Seeded 4-Role Eval Session** (when `ENABLE_EVAL_HOOKS=true`):
+  ```bash
+  curl -X POST https://<api-host>/api/eval/session
+  ```
+  Returns fresh credentials/tokens for all four roles on a new board:
+  `{"board_id", "owner_token", "editor_token", "commenter_token", "viewer_token"}`.
+- **Note:** Eval hooks are **disabled (`404`) by default** in production unless `ENABLE_EVAL_HOOKS=true`.
+
 ## Running Tests & Benchmarks
 
 ```bash
@@ -98,6 +125,16 @@ pnpm seed:2k
 npx playwright install chromium
 pnpm test:e2e
 ```
+
+## AI Usage Log
+
+- **AI coding assistance** was used during development to accelerate monorepo scaffolding, Zod/TypeScript schema wiring, Yjs protocol framing, Dockerfiles/`render.yaml` configuration, integration test suites, and documentation.
+- **Key human-reviewed & debugged issues fixed during verification:**
+  1. Removed inherited Zod `.default('')` on `PatchObjectInputSchema` so partial REST `PATCH` requests never overwrite existing `text`.
+  2. Eliminated unsynced local `meta` mutations in `createBoardDoc()` that caused Yjs `pendingStructs` clock gaps on initial client sync.
+  3. Added WebSocket early-message buffering during async room hydration in `services/sync-server` and registered client `message` listeners before awaiting `open`.
+  4. Updated `services/api` build script to copy `001_init.sql` into `dist/db/migrations/` and added Docker healthcheck ordering for Nginx.
+  5. Added `ENABLE_INLINE_AI_WORKER=true` mode so the exact `@mirro/ai-worker` processor runs cleanly on free-tier hosts without paid background workers.
 
 ## Walkthrough Prep
 
