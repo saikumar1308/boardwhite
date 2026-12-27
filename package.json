@@ -17,16 +17,17 @@
     "seed:2k": "tsx scripts/seed-2k.ts"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "@types/node": "^22.10.2",
     "@types/ws": "^8.5.13",
+    "lib0": "^0.2.99",
+    "rbush": "^4.0.1",
     "tsx": "^4.19.2",
     "turbo": "^2.3.3",
     "typescript": "^5.7.2",
     "vitest": "^2.1.8",
     "ws": "^8.18.0",
-    "yjs": "^13.6.20",
     "y-protocols": "^1.0.6",
-    "lib0": "^0.2.99",
-    "rbush": "^4.0.1"
+    "yjs": "^13.6.20"
   }
 }
