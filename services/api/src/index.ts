@@ -1,6 +1,11 @@
 import Fastify, { type FastifyInstance } from 'fastify';
 import cors from '@fastify/cors';
 import { fileURLToPath } from 'node:url';
+import {
+  createAiProvider,
+  createHttpAiBridges,
+  processAiJob,
+} from '@mirro/ai-worker';
 import { loadConfig, type ApiConfig } from './config.js';
 import { InMemoryApiRepository, PostgresApiRepository, type ApiRepository } from './db/repository.js';
 import { SyncClient } from './clients/syncClient.js';
@@ -39,9 +44,37 @@ export async function createApiServer(options: CreateApiServerOptions = {}): Pro
 
   const syncClient = new SyncClient(config.syncServerUrl, config.internalSecret);
 
+  let selfBaseUrl = `http://127.0.0.1:${config.port}`;
+
   const queue: AiJobQueue =
     options.queue ??
-    (config.redisUrl ? new BullMqAiJobQueue(config.redisUrl) : new LocalCallbackAiJobQueue());
+    (config.enableInlineAiWorker
+      ? new LocalCallbackAiJobQueue(async (job) => {
+          const provider = createAiProvider();
+          const bridges = createHttpAiBridges(
+            selfBaseUrl,
+            config.syncServerUrl,
+            config.internalSecret
+          );
+          await processAiJob(
+            {
+              jobId: job.id,
+              boardId: job.boardId,
+              type: job.type,
+              requestedBy: job.requestedBy,
+              input: job.input as {
+                prompt?: string;
+                selectedObjectIds?: string[];
+                transcript?: string;
+              },
+            },
+            provider,
+            bridges
+          );
+        })
+      : config.redisUrl
+        ? new BullMqAiJobQueue(config.redisUrl)
+        : new LocalCallbackAiJobQueue());
 
   const app = Fastify({ logger: false, bodyLimit: 10 * 1024 * 1024 });
 
@@ -55,6 +88,7 @@ export async function createApiServer(options: CreateApiServerOptions = {}): Pro
     service: 'api',
     dbMode: repo.mode,
     queueMode: queue.mode,
+    inlineAiWorker: config.enableInlineAiWorker,
     evalHooksEnabled: config.enableEvalHooks,
     aiProvider: config.aiProvider,
   }));
@@ -69,6 +103,7 @@ export async function createApiServer(options: CreateApiServerOptions = {}): Pro
   const address = await app.listen({ port: config.port, host: '0.0.0.0' });
   const addrInfo = app.server.address();
   const actualPort = typeof addrInfo === 'object' && addrInfo ? addrInfo.port : config.port;
+  selfBaseUrl = `http://127.0.0.1:${actualPort}`;
 
   return {
     app,

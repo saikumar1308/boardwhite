@@ -140,6 +140,9 @@ importers:
       '@fastify/cors':
         specifier: ^10.0.1
         version: 10.1.0
+      '@mirro/ai-worker':
+        specifier: workspace:*
+        version: link:../ai-worker
       '@mirro/shared':
         specifier: workspace:*
         version: link:../../packages/shared

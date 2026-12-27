@@ -3,6 +3,7 @@ export interface ApiConfig {
   jwtSecret: string;
   internalSecret: string;
   enableEvalHooks: boolean;
+  enableInlineAiWorker: boolean;
   databaseUrl?: string;
   redisUrl?: string;
   syncServerUrl: string;
@@ -19,6 +20,7 @@ export function loadConfig(): ApiConfig {
     jwtSecret: process.env.JWT_SECRET ?? 'dev-super-secret-change-me-in-production-32chars',
     internalSecret: process.env.INTERNAL_SERVICE_TOKEN ?? 'dev-internal-service-token-change-me',
     enableEvalHooks: process.env.ENABLE_EVAL_HOOKS === 'true',
+    enableInlineAiWorker: process.env.ENABLE_INLINE_AI_WORKER === 'true',
     databaseUrl: process.env.DATABASE_URL,
     redisUrl: process.env.REDIS_URL,
     syncServerUrl: process.env.SYNC_SERVER_URL ?? 'http://127.0.0.1:3002',
