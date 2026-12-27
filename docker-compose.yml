@@ -1,0 +1,152 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: mirro
+      POSTGRES_PASSWORD: mirro_password
+      POSTGRES_DB: mirro
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./services/api/src/db/migrations/001_init.sql:/docker-entrypoint-initdb.d/001_init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mirro"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    command: ["redis-server", "--appendonly", "yes"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  minio:
+    image: minio/minio:latest
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - miniodata:/data
+
+  sync-server-1:
+    build:
+      context: .
+      dockerfile: services/sync-server/Dockerfile
+    environment:
+      SYNC_PORT: 3002
+      INSTANCE_ID: sync-1
+      JWT_SECRET: ${JWT_SECRET:-dev-super-secret-change-me-in-production-32chars}
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-dev-internal-service-token-change-me}
+      DATABASE_URL: postgres://mirro:mirro_password@postgres:5432/mirro
+      REDIS_URL: redis://redis:6379
+      STORAGE_DRIVER: fs
+      STORAGE_FS_DIR: /data/blobs
+      COMPACTION_FRAME_THRESHOLD: 50
+      COMPACTION_BYTE_THRESHOLD: 262144
+    volumes:
+      - blobs:/data/blobs
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  sync-server-2:
+    build:
+      context: .
+      dockerfile: services/sync-server/Dockerfile
+    environment:
+      SYNC_PORT: 3002
+      INSTANCE_ID: sync-2
+      JWT_SECRET: ${JWT_SECRET:-dev-super-secret-change-me-in-production-32chars}
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-dev-internal-service-token-change-me}
+      DATABASE_URL: postgres://mirro:mirro_password@postgres:5432/mirro
+      REDIS_URL: redis://redis:6379
+      STORAGE_DRIVER: fs
+      STORAGE_FS_DIR: /data/blobs
+      COMPACTION_FRAME_THRESHOLD: 50
+      COMPACTION_BYTE_THRESHOLD: 262144
+    volumes:
+      - blobs:/data/blobs
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  api:
+    build:
+      context: .
+      dockerfile: services/api/Dockerfile
+    environment:
+      PORT: 3001
+      JWT_SECRET: ${JWT_SECRET:-dev-super-secret-change-me-in-production-32chars}
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-dev-internal-service-token-change-me}
+      ENABLE_EVAL_HOOKS: ${ENABLE_EVAL_HOOKS:-false}
+      DATABASE_URL: postgres://mirro:mirro_password@postgres:5432/mirro
+      REDIS_URL: redis://redis:6379
+      SYNC_SERVER_URL: http://sync-server-1:3002
+      AI_PROVIDER: ${AI_PROVIDER:-mock}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      sync-server-1:
+        condition: service_started
+
+  ai-worker:
+    build:
+      context: .
+      dockerfile: services/ai-worker/Dockerfile
+    environment:
+      REDIS_URL: redis://redis:6379
+      API_INTERNAL_URL: http://api:3001
+      SYNC_SERVER_URL: http://sync-server-1:3002
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-dev-internal-service-token-change-me}
+      AI_PROVIDER: ${AI_PROVIDER:-mock}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    depends_on:
+      redis:
+        condition: service_healthy
+      api:
+        condition: service_started
+      sync-server-1:
+        condition: service_started
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    depends_on:
+      - api
+      - sync-server-1
+
+  nginx:
+    image: nginx:1.27-alpine
+    ports:
+      - "8080:80"
+    volumes:
+      - ./deploy/nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - web
+      - api
+      - sync-server-1
+      - sync-server-2
+
+volumes:
+  pgdata:
+  miniodata:
+  blobs:
